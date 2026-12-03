@@ -13,11 +13,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
 
@@ -33,6 +30,8 @@ public class SpriteLoaderMixin {
     final static int C_MASK = 0x00ff0000;
     final static int D_MASK = 0xff000000;
 
+    // todo downscaled resource caching
+    // todo maybe port to 1.21.1 neo if there's enough need?
     @Inject(at = @At(opcode= Opcodes.GETFIELD, value="FIELD", ordinal = 0), method = "stitch")
     private void enlarge_reduce$inspect_stitch(List<SpriteContents> ls, int mipMaps, Executor ex, CallbackInfoReturnable cir) {
         int atlasDifference = checkAgainstMaxSize(maxSupportedTextureSize, ls);
@@ -58,6 +57,7 @@ public class SpriteLoaderMixin {
                 LOGGER.debug("EnlargeReduce: Reduced {} to {} x {}", target.name(), target.height() >> 1, target.width() >> 1);
                 atlasDifference += (target.width() * target.height()) - ((target.height() >> 1) * (target.width() >> 1));
                 target.close();
+                if (atlasDifference < 0) break; // Need to do as little work as possible because this process is slow.
             }
             iterator = 0;
         }
@@ -85,10 +85,10 @@ public class SpriteLoaderMixin {
         // todo does format matter? it might if a mod is weird.
         for (int w = 0; w < nw.getWidth(); w++) {
             for (int h = 0; h < nw.getHeight(); h++) {
-                int op1 = getPixOrDefault(old, w, h);
-                int op2 = getPixOrDefault(old, w, h + 1);
-                int op3 = getPixOrDefault(old, w + 1, h);
-                int op4 = getPixOrDefault(old, w + 1, h + 1);
+                int op1 = getPixOrDefault(old, w * 2, h * 2);
+                int op2 = getPixOrDefault(old, w * 2, h * 2 + 1);
+                int op3 = getPixOrDefault(old, w * 2 + 1, h * 2);
+                int op4 = getPixOrDefault(old, w * 2 + 1, h * 2 + 1);
                 int out = colorVal(op1,op2,op3,op4, A_MASK) |
                         colorVal(op1,op2,op3,op4, B_MASK) |
                         colorVal(op1,op2,op3,op4, C_MASK) |
@@ -115,9 +115,9 @@ public class SpriteLoaderMixin {
         int shift = (Mth.log2(MASK) - 8);
         a = (a & MASK) >> shift;
         b = (b & MASK) >> shift;
-        c = (c & MASK) >> shift;
+        c = (c & MASK) >> shift; // todo validation
         d = (d & MASK) >> shift;
-        a = (a + b + c + d);
+        a = (a + b + c + d) >> 2;
         return (a << shift) & MASK;
     }
 }
