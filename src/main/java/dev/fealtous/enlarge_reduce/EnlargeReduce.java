@@ -1,41 +1,28 @@
 package dev.fealtous.enlarge_reduce;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
-import net.minecraft.client.Minecraft;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.world.food.FoodProperties;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.CreativeModeTab;
-import net.minecraft.world.item.CreativeModeTabs;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockBehaviour;
-import net.minecraft.world.level.material.MapColor;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
-import net.minecraftforge.event.server.ServerStartingEvent;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.client.resources.metadata.animation.AnimationMetadataSection;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.util.Mth;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.config.ModConfig;
-import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
-import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
-import net.minecraftforge.registries.DeferredRegister;
-import net.minecraftforge.registries.ForgeRegistries;
-import net.minecraftforge.registries.RegistryObject;
 import org.slf4j.Logger;
 
-// The value here should match an entry in the META-INF/mods.toml file
+import java.util.ArrayList;
+import java.util.List;
+
 @Mod(EnlargeReduce.MODID)
 public class EnlargeReduce
 {
-    // Define mod id in a common place for everything to reference
     public static final String MODID = "enlarge_reduce";
-    // Directly reference a slf4j logger
     private static final Logger LOGGER = LogUtils.getLogger();
+
+    private final static int A_MASK = 0x000000ff;
+    private final static int B_MASK = 0x0000ff00;
+    private final static int C_MASK = 0x00ff0000;
+    private final static int D_MASK = 0xff000000;
 
     public EnlargeReduce(FMLJavaModLoadingContext context)
     {
@@ -43,5 +30,104 @@ public class EnlargeReduce
         LOGGER.warn("EnlargeReduce does not guarantee the reduced textures will still look sane, but they hopefully will.");
         LOGGER.warn("EnlargeReduce is not a performance mod. If it is not required for boot, remove it.");
         LOGGER.warn("And to all the developers out there putting in 4k textures, my brother in christ this is minecraft.");
+    }
+
+    // todo possibly implement more downsamples algorithms. i dont care atm.
+    private static int checkAgainstMaxSize(int lim, List<SpriteContents> sprites) {
+        int pxLimit = lim * lim;
+        int curr = 0;
+        for (SpriteContents sprite : sprites) {
+            curr += sprite.height() * sprite.width();
+        }
+        return pxLimit - curr;
+    }
+
+    private static SpriteContents createDownscaledSprite(SpriteContents original) {
+        NativeImage newImage = new NativeImage(original.height() >> 1, original.width() >> 1, false);
+        SpriteContents ret = new SpriteContents(original.name(), new FrameSize(newImage.getWidth(), newImage.getHeight()), newImage, AnimationMetadataSection.EMPTY, null);
+        downscaleSprite(original.getOriginalImage(), newImage);
+        return ret;
+    }
+
+    private static void downscaleSprite(NativeImage old, NativeImage nw) {
+        // todo does format matter? it might if a mod is weird.
+        for (int w = 0; w < nw.getWidth(); w++) {
+            for (int h = 0; h < nw.getHeight(); h++) {
+                int op1 = getPixOrDefault(old, w * 2, h * 2);
+                int op2 = getPixOrDefault(old, w * 2, h * 2 + 1);
+                int op3 = getPixOrDefault(old, w * 2 + 1, h * 2);
+                int op4 = getPixOrDefault(old, w * 2 + 1, h * 2 + 1);
+                int out = colorVal(op1,op2,op3,op4, A_MASK) |
+                        colorVal(op1,op2,op3,op4, B_MASK) |
+                        colorVal(op1,op2,op3,op4, C_MASK) |
+                        colorVal(op1,op2,op3,op4, D_MASK);
+                // width, height, value
+                nw.setPixelRGBA(w, h, out);
+            }
+        }
+    }
+
+    private static int getPixOrDefault(NativeImage img, int w, int h) {
+        try {
+            return img.getPixelRGBA(w, h);
+        } catch (Exception e) {
+            return img.getPixelRGBA(w - 1, h - 1); // Will be in bounds because of how we do this.
+        }
+    }
+
+    private static boolean sameSize(SpriteContents a, SpriteContents b) {
+        return a.height() == b.height() && a.width() == b.width();
+    }
+
+    private static int colorVal(int a, int b, int c, int d, int MASK) {
+        int shift = (Mth.log2(MASK) - 8);
+        a = (a & MASK) >> shift;
+        b = (b & MASK) >> shift;
+        c = (c & MASK) >> shift; // todo validation
+        d = (d & MASK) >> shift;
+        a = (a + b + c + d) >> 2;
+        return (a << shift) & MASK;
+    }
+
+    public static List<SpriteContents> enlarge_reduce$inspect_stitch(List<SpriteContents> ls, int maxSupportedTextureSize) {
+
+        int atlasDifference = checkAgainstMaxSize(maxSupportedTextureSize, ls);
+        if (atlasDifference >= 0) return ls; // Skip OK atlases.
+        List<SpriteContents> mutable = new ArrayList<>(ls);
+        mutable.sort((a, b) -> {
+            if (a.height() * a.width() < b.width() * b.height()) {
+                return 1;
+            } else if (a.width() == b.width() && a.height() == b.height()) {
+                return 0;
+            }
+            return -1;
+        });
+        LOGGER.warn("EnlargeReduce: Found an atlas that will crash. Correcting, this will take some time.");
+        long time = System.nanoTime();
+        int iterator = 0;
+        // Basically our strategy is this:
+        // Sort the textures by size because otherwise this strategy doesn't work.
+        // Then downgrade in a way that preserves order until it fits in the atlas.
+        while (atlasDifference < 0) {
+            var oldSprite = mutable.get(iterator);
+            SpriteContents nextSprite = mutable.get(iterator + 1);
+            if (sameSize(oldSprite, nextSprite)) {
+                iterator++;
+                continue;
+            }
+            for (int i = iterator; i > 0; i--) {
+                var target = mutable.get(i);
+                // Skipping animated sprites because im pretty sure there's some metadata bullshit involved
+                if (target.getUniqueFrames().count() != 1) continue;
+                mutable.set(i, createDownscaledSprite(target));
+                LOGGER.debug("EnlargeReduce: Reduced {} to {} x {}", target.name(), target.height() >> 1, target.width() >> 1);
+                atlasDifference += (target.width() * target.height()) - ((target.height() >> 1) * (target.width() >> 1));
+                target.close();
+                if (atlasDifference < 0) break; // Need to do as little work as possible because this process is slow.
+            }
+            iterator = 0;
+        }
+        LOGGER.info("EnlargeReduce: Took {} s to fix atlas.", (System.nanoTime() - time) / 1_000_000_000);
+        return mutable;
     }
 }
