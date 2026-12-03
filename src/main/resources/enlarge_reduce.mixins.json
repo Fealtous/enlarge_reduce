@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.fealtous.enlarge_reduce.mixin",
+  "refmap": "enlarge_reduce.refmap.json",
+  "mixins": [
+    "SpriteLoaderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

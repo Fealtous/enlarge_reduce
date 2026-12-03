@@ -1,0 +1,1 @@
+My brother in christ you do not need 8k textures in your emerald tools mod.
