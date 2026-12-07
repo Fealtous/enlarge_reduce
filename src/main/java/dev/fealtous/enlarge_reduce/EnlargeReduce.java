@@ -11,7 +11,9 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Mod(EnlargeReduce.MODID)
 public class EnlargeReduce
@@ -23,6 +25,7 @@ public class EnlargeReduce
     private final static int B_MASK = 0x0000ff00;
     private final static int C_MASK = 0x00ff0000;
     private final static int D_MASK = 0xff000000;
+
 
     public EnlargeReduce(FMLJavaModLoadingContext context)
     {
@@ -75,8 +78,8 @@ public class EnlargeReduce
         }
     }
 
-    private static boolean sameSize(SpriteContents a, SpriteContents b) {
-        return a.height() == b.height() && a.width() == b.width();
+    private static boolean shouldInclude(SpriteContents a, SpriteContents b) {
+        return a.height() * a.width() <= b.height() * b.width();
     }
 
     private static int colorVal(int a, int b, int c, int d, int MASK) {
@@ -90,7 +93,6 @@ public class EnlargeReduce
     }
 
     public static List<SpriteContents> enlarge_reduce$inspect_stitch(List<SpriteContents> ls, int maxSupportedTextureSize) {
-
         int atlasDifference = checkAgainstMaxSize(maxSupportedTextureSize, ls);
         if (atlasDifference >= 0) return ls; // Skip OK atlases.
         List<SpriteContents> mutable = new ArrayList<>(ls);
@@ -102,6 +104,7 @@ public class EnlargeReduce
             }
             return -1;
         });
+        Set<Integer> ignored = new HashSet<>();
         LOGGER.warn("EnlargeReduce: Found an atlas that will crash. Correcting, this will take some time.");
         long time = System.nanoTime();
         int iterator = 0;
@@ -111,14 +114,17 @@ public class EnlargeReduce
         while (atlasDifference < 0) {
             var oldSprite = mutable.get(iterator);
             SpriteContents nextSprite = mutable.get(iterator + 1);
-            if (sameSize(oldSprite, nextSprite)) {
+            if (shouldInclude(oldSprite, nextSprite) || ignored.contains(iterator)) {
                 iterator++;
                 continue;
             }
             for (int i = iterator; i > 0; i--) {
                 var target = mutable.get(i);
                 // Skipping animated sprites because im pretty sure there's some metadata bullshit involved
-                if (target.getUniqueFrames().count() != 1) continue;
+                if (target.getUniqueFrames().count() != 1) {
+                    ignored.add(i);
+                    continue;
+                }
                 mutable.set(i, createDownscaledSprite(target));
                 LOGGER.debug("EnlargeReduce: Reduced {} to {} x {}", target.name(), target.height() >> 1, target.width() >> 1);
                 atlasDifference += (target.width() * target.height()) - ((target.height() >> 1) * (target.width() >> 1));
