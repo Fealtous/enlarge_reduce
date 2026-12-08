@@ -11,6 +11,7 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -96,14 +97,7 @@ public class EnlargeReduce
         int atlasDifference = checkAgainstMaxSize(maxSupportedTextureSize, ls);
         if (atlasDifference >= 0) return ls; // Skip OK atlases.
         List<SpriteContents> mutable = new ArrayList<>(ls);
-        mutable.sort((a, b) -> {
-            if (a.height() * a.width() < b.width() * b.height()) {
-                return 1;
-            } else if (a.width() == b.width() && a.height() == b.height()) {
-                return 0;
-            }
-            return -1;
-        });
+        mutable.sort(Comparator.<SpriteContents>comparingInt(a -> a.height() * a.width()).reversed());
         Set<Integer> ignored = new HashSet<>();
         LOGGER.warn("EnlargeReduce: Found an atlas that will crash. Correcting, this will take some time.");
         long time = System.nanoTime();
@@ -118,10 +112,10 @@ public class EnlargeReduce
                 iterator++;
                 continue;
             }
-            for (int i = iterator; i > 0; i--) {
+            for (int i = iterator; i >= 0; i--) {
                 var target = mutable.get(i);
                 // Skipping animated sprites because im pretty sure there's some metadata bullshit involved
-                if (target.getUniqueFrames().count() != 1) {
+                if (ignored.contains(i) || target.getUniqueFrames().count() != 1) {
                     ignored.add(i);
                     continue;
                 }
