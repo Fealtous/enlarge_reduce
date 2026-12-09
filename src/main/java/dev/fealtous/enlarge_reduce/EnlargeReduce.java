@@ -27,6 +27,7 @@ public class EnlargeReduce
     private final static int C_MASK = 0x00ff0000;
     private final static int D_MASK = 0xff000000;
 
+    private static boolean errorFlag = false;
 
     public EnlargeReduce(FMLJavaModLoadingContext context)
     {
@@ -75,7 +76,16 @@ public class EnlargeReduce
         try {
             return img.getPixelRGBA(w, h);
         } catch (Exception e) {
-            return img.getPixelRGBA(w - 1, h - 1); // Will be in bounds because of how we do this.
+            if (!errorFlag) {
+                errorFlag = true;
+                LOGGER.debug("Errored on default, asked for ({}, {}) for image ({}, {})", w, h, img.getWidth(), img.getHeight());
+            }
+            // This should always work, but doesn't? Waiting on log to see original stitcher error.
+            //return img.getPixelRGBA(w - 1, h - 1); // Will be in bounds because of how we do this.
+            // For now, grab nearest valid instead. Bigger of 0, P. Smaller of P, K-1
+            return img.getPixelRGBA(
+                    Math.min(Math.max(w - 1, 0), img.getWidth() - 1),
+                    Math.min(Math.max(h - 1, 0), img.getHeight() - 1));
         }
     }
 
